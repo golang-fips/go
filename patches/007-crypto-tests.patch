@@ -9,8 +9,7 @@ diff --git a/src/crypto/tls/handshake_test.go b/src/crypto/tls/handshake_test.go
  	"encoding/hex"
  	"errors"
  	"flag"
-@@ -56,6 +57,9 @@
- func runTestAndUpdateIfNeeded(t *testing.T, name string, run func(t *testing.T, update bool)) {
+@@ -59,5 +60,8 @@
  	skipFIPS(t) // FIPS 140-3 mode changes the advertised parameters.
  
 +	// The v1.0 module cannot override its DRBG for transcript reproducibility.
@@ -36,7 +35,7 @@ diff --git a/src/crypto/tls/tls_test.go b/src/crypto/tls/tls_test.go
  
  	tests := []struct {
  		c       Certificate
-@@ -1588,21 +1595,21 @@
+@@ -1588,13 +1595,13 @@
  		{testMLDSA44Cert, &ClientHelloInfo{
  			SignatureSchemes:  []SignatureScheme{MLDSA44},
  			SupportedVersions: []uint16{VersionTLS13},
@@ -53,8 +52,7 @@ diff --git a/src/crypto/tls/tls_test.go b/src/crypto/tls/tls_test.go
 -		}, ""},
 +		}, mldsaErr},
  		{testMLDSA44Cert, &ClientHelloInfo{
- 			CipherSuites:      []uint16{TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256},
- 			SupportedCurves:   []CurveID{CurveP256},
+@@ -1604,6 +1611,6 @@
  			SupportedPoints:   []uint8{pointFormatUncompressed},
  			SupportedVersions: []uint16{VersionTLS12},
 -		}, "doesn't support ML-DSA"},
