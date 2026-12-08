@@ -1,7 +1,6 @@
 # Transitioning from OpenSSL to native Go FIPS
 
-This guide is for applications built with the golang-fips Go toolchain, including
-OpenShift components and applications deployed on RHEL. It compares the OpenSSL
+This guide is for applications built with the golang-fips Go toolchain. It compares the OpenSSL
 backend on **`go1.25-fips-release`** with the **native-only Go 1.27 toolchain on
 `main`**. Here, “native” means the Go Cryptographic Module implemented by
 `crypto/internal/fips140`, not BoringCrypto or a Go wrapper around OpenSSL.
@@ -43,7 +42,7 @@ go build -o myapp .
 With this toolchain's defaults, that executable contains the **v1.0.0 certified
 module** and defaults to **`fips140=auto`**: FIPS mode on a FIPS host, normal mode
 on a non-FIPS host. Building on a non-FIPS machine does not prevent the executable
-from entering FIPS mode when deployed on a FIPS-enabled RHEL host.
+from entering FIPS mode when deployed on a FIPS-enabled host.
 
 ## What changes, and what does not
 
@@ -53,10 +52,10 @@ from entering FIPS mode when deployed on a FIPS-enabled RHEL host.
 | cgo required for FIPS | Yes | No; cgo remains available for unrelated application dependencies |
 | Runtime crypto dependency | Compatible `libcrypto.so` and configured FIPS provider/module | No OpenSSL dependency for Go standard-library cryptography |
 | Host FIPS detection | `/proc/sys/crypto/fips_enabled` | **Nothing has changed** in the host detection mechanism |
-| Force FIPS on | `GOLANG_FIPS=1` (and, for the documented RHEL OpenSSL 3 setup, `OPENSSL_FORCE_FIPS_MODE=1`) | `GODEBUG=fips140=on` |
+| Force FIPS on | `GOLANG_FIPS=1` for the Go backend; provider configuration depends on the OpenSSL installation | `GODEBUG=fips140=on` |
 | Host-dependent activation | Automatic unless overridden | Compiled-in `GODEBUG=fips140=auto`, unless overridden |
 | Choose module version | Determined by the OpenSSL installed at runtime | `GOFIPS140` at application build time |
-| Pure-Go cross-compilation with FIPS | Not possible through the cgo/OpenSSL backend | Supported for supported target platforms; certification scope still matters |
+| Pure-Go cross-compilation with FIPS | Not possible through the cgo/OpenSSL backend | Available on targets supported by native Go FIPS |
 | Crypto updates | OpenSSL updates can change the loaded module | Rebuild and redeploy to update the embedded module |
 
 ## Build-time module selection: the default is v1.0.0
@@ -67,7 +66,7 @@ There are two separate decisions:
 - **`GODEBUG=fips140=...` at startup** controls whether that module operates in
   FIPS mode. It does not select or download a different module.
 
-The downstream toolchain build defaults `GOFIPS140` to `certified`, unless the
+This toolchain defaults `GOFIPS140` to `certified`, unless the
 toolchain builder overrides it. In the Go 1.27.3 sources used here,
 `lib/fips140/certified.txt` resolves to **`v1.0.0-c2097c7c`**, the archive for the
 certified **v1.0.0** module. `v1.0.0` is also an alias for that exact archive.
@@ -127,7 +126,7 @@ retain the resolved `GOFIPS140` build setting in your build records.
 **Upstream difference:** stock Go defaults to `GOFIPS140=off`; a non-`off` value
 normally compiles in `fips140=on`. This fork instead defaults to `certified` and
 compiles in `fips140=auto` for non-`off` selections. Do not assume that switching
-to an upstream binary preserves these downstream defaults or host-auto behavior.
+to an upstream binary preserves these defaults or host-auto behavior.
 
 ## Runtime activation and host-auto mode
 
@@ -142,7 +141,7 @@ Comparing the Go 1.25 backend's `hostFIPSModeEnabled` with the current native
 - Other read failures print an error and terminate the process with exit status 1.
 
 There is no new requirement to enable a separate host switch for native Go.
-Normal RHEL host FIPS configuration remains necessary. The change is **which
+The change is **which
 module the process activates**, not how it recognizes the host configuration.
 Explicit environment overrides are different, as described below.
 
@@ -152,15 +151,15 @@ variable or host setting changes; restart it after changing configuration.
 
 In containers, the check reads the path visible **inside that container**. Verify
 it in the actual deployment: a masked or absent path makes `auto` resolve to off;
-a permission error terminates the process. Do not assume that an image's RHEL
-label, its installed OpenSSL, or a FIPS-enabled build machine determines the
-runtime result. On systems without this Linux interface, `auto` resolves to off.
+a permission error terminates the process. Neither the image's OpenSSL installation
+nor the build machine's FIPS setting determines the runtime result. On systems
+without this Linux interface, `auto` resolves to off.
 
 ### Supported operating modes
 
 | Startup setting | Behavior |
 | --- | --- |
-| `GODEBUG=fips140=auto` | Enable FIPS if the host check is true; otherwise disable it. This is the downstream default for FIPS module builds. |
+| `GODEBUG=fips140=auto` | Enable FIPS if the host check is true; otherwise disable it. This is the default for FIPS module builds with this toolchain. |
 | `GODEBUG=fips140=on` | Enable FIPS regardless of host mode. This is the replacement for deliberately forcing the old backend on. |
 | `GODEBUG=fips140=off` | Disable native FIPS, even on a FIPS host, unless strict runtime protection rejects this configuration. |
 | `GODEBUG=fips140=only` | Enable FIPS and additionally reject non-approved operations with errors or panics where implemented. **Testing/assessment only, not recommended for production.** |
@@ -198,8 +197,8 @@ set the resulting application's compiled-in default.
 ### Replacing legacy overrides
 
 ```sh
-# Old OpenSSL application, shown only for comparison:
-GOLANG_FIPS=1 OPENSSL_FORCE_FIPS_MODE=1 ./old-myapp
+# Old Go backend (configure the OpenSSL provider separately):
+GOLANG_FIPS=1 ./old-myapp
 
 # Native application: force FIPS without changing host configuration.
 GODEBUG=fips140=on ./myapp
@@ -231,8 +230,8 @@ allows testing the strict guard's rejection path without a real FIPS host:
 GOLANG_NATIVE_HOSTFIPS_OVERRIDE=1 GODEBUG=fips140=off ./myapp
 ```
 
-The override is for tests only. It does not put the host into FIPS mode and is
-not evidence of a compliant operating environment. Use a real FIPS-enabled host
+The override is for tests only. It does not put the host into FIPS mode.
+Use a FIPS-enabled host
 for deployment acceptance tests.
 
 ### Strict runtime protection
@@ -256,9 +255,8 @@ Host FIPS mode is enabled, but the required GODEBUG=fips140 module is disabled
 ```
 
 This guard is **not** `fips140=only`: it checks startup activation, not every
-algorithm invocation. It also does not prove that a certified module was selected,
-that the deployment matches the Security Policy, or that third-party crypto is
-approved. Keep checking the module version and build records.
+algorithm invocation. To check which module was selected, inspect the binary
+with `go version -m`.
 
 ## Algorithm behavior: audit operations, not just the FIPS flag
 
@@ -391,54 +389,18 @@ To use ML-DSA with native FIPS enabled, rebuild using `GOFIPS140=inprocess`,
 `GOFIPS140=v1.26.0`, or `GOFIPS140=latest`, as shown above. Changing only
 `GODEBUG` cannot add algorithms to v1.0.0. **Availability is not certification:**
 v1.26.0 is in process, and the live `latest` source is not the certified v1.0.0
-snapshot. Do not claim certificate #5247 covers ML-DSA in either build. Where a
-completed CMVP validation is mandatory, coordinate the algorithm/module choice
-with your product's compliance owner instead of disabling FIPS to bypass errors.
+snapshot. See the [NIST validation records](#nist-validation-records) for details.
 
 For an application that does not need a frozen FIPS module, rebuilding with
 `GOFIPS140=off` also makes ML-DSA available through the live implementation. That
 is a build-time change, not a runtime workaround for the certified module.
 
-## RHEL operating environments and certification scope
+## NIST validation records
 
-The public records distinguish a **completed module validation**, **algorithm
-testing**, and **in-process module validation**. They are not interchangeable.
-For RHEL, the named tested operating environments are:
-
-| Module | Validation status | Named RHEL environments in public testing records |
-| --- | --- | --- |
-| v1.0.0 | FIPS 140-3 Level 1, active CMVP certificate **#5247**, initially validated April 27, 2026 | **RHEL 9** on Intel Xeon Silver 4410Y (`amd64`), Ampere Altra Q64-22 (`arm64`), IBM z16 (`s390x`, PR/SM), and IBM Power10 (`ppc64le`, PowerVM), with and without the listed processor acceleration |
-| v1.26.0 | **In process**, not yet CMVP-certified; CAVP algorithm certificate **A8028** | **RHEL 9 and RHEL 10** on Intel Xeon Silver 4410Y and Ampere Altra Q64-22; **RHEL 9** on IBM z16 (PR/SM) and IBM Power10 (PowerVM), with and without the listed acceleration |
-
-Sources: the [#5247 Security Policy, section 2.2][security-policy] (especially
-Table 3) and [A8028 operating environments][a8028]. The live [CMVP in-process
-list][mip] lists the Go Cryptographic Module under Geomys; on the verification
-date its status was **Comment Resolution - Lab (October 22, 2026)**. The Go
-documentation's older “Pending Review” date should not be read as a current
-progress update.
-
-These rows describe **named tested environments**, not an unconditional promise
-for every RHEL installation or architecture. For example, do not extend the
-v1.26.0 RHEL 10 x86/Arm testing to RHEL 10 on IBM platforms without evidence.
-RHEL 8 is not a named RHEL tested environment in these records, and RHEL 10 is
-not a named RHEL tested environment for v1.0.0. The #5247 Security Policy also
-lists broader **vendor-affirmed Linux operating environments** (Table 4), which
-may be relevant to other RHEL deployments. Assess the exact kernel, architecture,
-hardware, hypervisor, entropy requirements, and permitted portability claims;
-“not separately tested” is not the same as “cannot execute.”
-
-For RHEL CoreOS/OpenShift, UBI containers, and other derived environments, map
-the actual deployment to the applicable Security Policy and product compliance
-requirements. Do not automatically equate those product names with a named RHEL
-tested environment, or equate an upstream module certificate with Red Hat
-product certification/support. The repository itself is not an official Red Hat
-product. Check [Red Hat's certification information][redhat-fips] for the
-supported product and release in question.
-
-The certificate's current Security Policy also covers a v1.0.1 revision, but
-that does not mean this toolchain bundles or defaults to it. Use the installed
-alias files and exact archive identifier for build evidence, and recheck the
-public validation records when making a release decision.
+For the v1.0.0 Go Cryptographic Module, consult [NIST CMVP certificate #5247][certificate]
+and its [Security Policy, section 2.2 (Operating Environments)][security-policy]
+when assessing your deployment. For v1.26.0, see the [CMVP in-process list][mip]
+for module validation status and [CAVP certificate A8028][a8028] for algorithm testing.
 
 ## Cross-compilation, static binaries, and containers
 
@@ -457,10 +419,9 @@ shipping OpenSSL into the runtime image. Applications that need cgo for database
 drivers, system integration, or other C dependencies still have those build and
 runtime dependencies; there is no need to disable cgo just to use native FIPS.
 
-Technical cross-build support does not extend the module's validation scope.
-Check the selected module's target support and Security Policy. In particular,
-the upstream Go 1.27 native mode documents exclusions for OpenBSD, AIX, Wasm, and
-32-bit Windows; “pure Go” is not a claim of FIPS support on every Go target.
+Check the selected module's target support before cross-compiling. The
+[upstream Go documentation][go-fips] lists native mode exclusions for OpenBSD,
+AIX, Wasm, and 32-bit Windows.
 Do not confuse **`CGO_ENABLED=0`** with **`-tags=purego`**: the latter changes
 crypto implementations and is incompatible with the normal native FIPS build.
 `GOEXPERIMENT=boringcrypto` is also incompatible with native FIPS selection.
@@ -548,7 +509,7 @@ The behavior above was checked against:
 - [OpenSSL baseline patches on `go1.25-fips-release`][baseline], especially
   `000-fips.patch` and `002-fix-std-crypto.patch` (activation and host detection).
 - [Native host-auto and default-module patch](../patches/001-host-fips-auto.patch).
-- [Removal of the downstream ML-DSA fallback][mldsa-removal] and the
+- [Removal of the ML-DSA fallback][mldsa-removal] and the
   [upstream v1.0.0 ML-DSA stubs][mldsa-stubs].
 - [Native strict runtime guard](../patches/004-strictfipsruntime.patch).
 - [Upstream FIPS documentation][go-fips], [Go 1.27 module-selection code][selection],
@@ -569,7 +530,6 @@ The behavior above was checked against:
 [security-policy]: https://csrc.nist.gov/CSRC/media/projects/cryptographic-module-validation-program/documents/security-policies/140sp5247.pdf
 [mip]: https://csrc.nist.gov/Projects/cryptographic-module-validation-program/modules-in-process/modules-in-process-list
 [a8028]: https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/details?validation=40638
-[redhat-fips]: https://access.redhat.com/compliance/fips
 [payload-native]: https://github.com/openshift/check-payload/blob/75c94ce419deac761ac4feaf4c8d8a1a193fab80/internal/validations/validations.go#L143-L408
 [payload-config]: https://github.com/openshift/check-payload/blob/75c94ce419deac761ac4feaf4c8d8a1a193fab80/config.toml#L60-L66
 [payload-module]: https://github.com/openshift/check-payload/blob/75c94ce419deac761ac4feaf4c8d8a1a193fab80/internal/validations/validations_host_crypto.go#L105-L115
