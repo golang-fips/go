@@ -1,5 +1,5 @@
 diff --git a/src/cmd/go/testdata/script/fipssnap_modcache.txt b/src/cmd/go/testdata/script/fipssnap_modcache.txt
-index ca43ec9a7d..db0f6e2016 100644
+index ff8f7eef28..a5cf0798c6 100644
 --- a/src/cmd/go/testdata/script/fipssnap_modcache.txt
 +++ b/src/cmd/go/testdata/script/fipssnap_modcache.txt
 @@ -21,7 +21,7 @@ env srcfile=$GOMODCACHE/golang.org/fips140@$snap/fips140/$snap/sha256/sha256.go
@@ -10,7 +10,7 @@ index ca43ec9a7d..db0f6e2016 100644
 +stdout fips140=auto
  exists $ziphash
  exists $srcfile
- grep '^h1:dtoPX1ALGGp4rMLzyh6oqIkYRXnXxRkpPWu56l5DFpM=$' $ziphash
+ grep '^h1:C83YxCGTpzaT4ZWTupHiW7eqlUxlDyF4SrBaiUinoaE=$' $ziphash
 @@ -33,7 +33,7 @@ cp bad.ziphash $ziphash
  rm $srcfile
  cp stale/sha256.go $srcfile
