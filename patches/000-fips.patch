@@ -3763,10 +3763,10 @@ index 37fd96a2d9..93563be163 100644
  	"crypto/internal/fips140"
  	"hash"
  	"internal/testhash"
-@@ -20,7 +20,7 @@ type MakeHash func() hash.Hash
- // TestHash performs a set of tests on hash.Hash implementations, checking the
- // documented requirements of Write, Sum, Reset, Size, and BlockSize.
- func TestHash(t *testing.T, mh MakeHash) {
+@@ -34,7 +34,7 @@ func TestHash(t *testing.T, mh MakeHash) {
+ 		h.Sum(end[:0])
+ 	})
+ 
 -	if boring.Enabled || fips140.Version() == "v1.0.0" {
 +	if boring.Enabled() || fips140.Version() == "v1.0.0" {
  		testhash.TestHashWithoutClone(t, testhash.MakeHash(mh))
@@ -5055,10 +5055,12 @@ index 39ebb9d2f1..0b213cb61f 100644
  	"crypto/rand"
  	"crypto/tls/internal/fips140tls"
  	"crypto/x509"
-@@ -1965,7 +1965,7 @@ func testVerifyCertificates(t *testing.T, version uint16) {
+@@ -2008,9 +2008,9 @@ func testVerifyCertificates(t *testing.T, version uint16) {
  }
  
  func TestHandshakeMLKEM(t *testing.T) {
+ 	// Exercise the full group list, independently of tlskex.
+ 	setPolicy(t, "all", "all")
 -	if boring.Enabled && fips140tls.Required() {
 +	if boring.Enabled() && fips140tls.Required() {
  		t.Skip("ML-KEM not supported in BoringCrypto FIPS mode")
@@ -5305,7 +5307,7 @@ index b6b841b44d..2a1ab9ae06 100644
 +github.com/golang-fips/openssl/v2 v2.0.4-0.20240925082504-4fb8ffc9b3b8/go.mod h1:OYUBsoxLpFu8OFyhZHxfpN8lgcsw8JhTC3BQK7+XUc0=
  golang.org/x/crypto v0.46.1-0.20251210140736-7dacc380ba00 h1:JgcPM1rzpSOZS8y69FQvnY0xN0ciHlpQqwTXJcuZIA4=
  golang.org/x/crypto v0.46.1-0.20251210140736-7dacc380ba00/go.mod h1:Evb/oLKmMraqjZ2iQTwDwvCtJkczlDuTmdJXoZVzqU0=
- golang.org/x/net v0.47.1-0.20261008201845-026a91c07857 h1:mxtD5gBG9My2ubVzQ7u9EOJIQhBZyvP1dWskn3MERpI=
+ golang.org/x/net v0.47.1-0.20261201172126-b562e04da1c6 h1:SjPoT2a3CNbfuyD5CiMoTV+6xC7LQGFSMsVGJh3hlP4=
 diff --git a/src/go/build/deps_test.go b/src/go/build/deps_test.go
 index f4b7e9dae5..55f52e124a 100644
 --- a/src/go/build/deps_test.go

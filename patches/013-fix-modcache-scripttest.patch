@@ -10,7 +10,7 @@ index ca43ec9a7d..83207e224a 100644
 +! stdout fips140
  exists $ziphash
  exists $srcfile
- grep '^h1:dtoPX1ALGGp4rMLzyh6oqIkYRXnXxRkpPWu56l5DFpM=$' $ziphash
+ grep '^h1:C83YxCGTpzaT4ZWTupHiW7eqlUxlDyF4SrBaiUinoaE=$' $ziphash
 @@ -33,7 +33,7 @@ cp bad.ziphash $ziphash
  rm $srcfile
  cp stale/sha256.go $srcfile
