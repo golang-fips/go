@@ -51,7 +51,7 @@ index e4250e12de..18395b8662 100644
  	b = os.Getenv("GOFIPS140")
  	if b == "" {
 -		b = "off"
-+		b = "certified"
++		b = "v1.26.0"
  	}
  	gofips140 = b
  
