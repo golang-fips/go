@@ -2,6 +2,9 @@
 
 set -euo pipefail
 
+# The FIPS module snapshot the toolchain embeds by default (see
+# patches/001-host-fips-auto.patch).
+DEFAULT_MODULE=v1.26.0
 SUITES=crypto,tls
 MODES=all
 VERBOSE=
@@ -34,11 +37,11 @@ for suite in ${SUITES//,/ }; do
   esac
 done
 if [[ "$MODES" == all ]]; then
-  MODES=native-fips-auto,native-fips-inprocess,native-fips-latest,non-fips,purego,native-fips-strict,cmd/go
+  MODES=native-fips-auto,native-fips-certified,native-fips-inprocess,native-fips-latest,non-fips,purego,native-fips-strict,cmd/go
 fi
 for mode in ${MODES//,/ }; do
   case "$mode" in
-    native-fips-auto|native-fips-inprocess|native-fips-latest|native-fips-strict|non-fips|purego|cmd/go) ;;
+    native-fips-auto|native-fips-certified|native-fips-inprocess|native-fips-latest|native-fips-strict|non-fips|purego|cmd/go) ;;
     *) echo "Unsupported mode: $mode" >&2; exit 1 ;;
   esac
 done
@@ -52,7 +55,7 @@ export GOCACHE="${GOCACHE:-/tmp/go-cache}"
 
 # The matrix owns these settings. In particular, inherited -run, -skip, -short,
 # or build tags in GOFLAGS must not silently remove tests from an "all" run.
-export GOFLAGS= GOEXPERIMENT= GODEBUG= GOFIPS140=certified
+export GOFLAGS= GOEXPERIMENT= GODEBUG= GOFIPS140=$DEFAULT_MODULE
 export GOLANG_NATIVE_HOSTFIPS_OVERRIDE=0 GOTOOLCHAIN=local
 unset ACVP_WRAPPER GOENTROPYSOURCEACVP GONOPAAPAI
 
@@ -106,12 +109,26 @@ record() {
   fi
 }
 
+# Resolve a GOFIPS140 module name to its snapshot, as cmd/go does: a .txt
+# file in lib/fips140 is an alias; otherwise the name is the snapshot itself.
+module_snapshot() {
+  local dir=$GOROOT/lib/fips140
+  if [[ -e "$dir/$1.txt" ]]; then
+    cat "$dir/$1.txt"
+  elif [[ -e "$dir/$1.zip" ]]; then
+    echo "$1"
+  else
+    echo "FAIL: unknown FIPS module: $1" >&2
+    return 1
+  fi
+}
+
 module_version() {
   local version
   case "$GOFIPS140" in
     off|latest) echo latest ;;
     *)
-      version=$(cat "$GOROOT/lib/fips140/$GOFIPS140.txt") || return 1
+      version=$(module_snapshot "$GOFIPS140") || return 1
       echo "${version%%-*}"
       ;;
   esac
@@ -217,7 +234,7 @@ run_strict_case() (
 
 run_strict() {
   local module mechanism
-  for module in certified inprocess latest off; do
+  for module in "$DEFAULT_MODULE" certified inprocess latest off; do
     for mechanism in experiment tag; do
       record "$module/strict-$mechanism/auto" run_strict_case "$module" "$mechanism" fips140=auto 1 1
       record "$module/strict-$mechanism/on" run_strict_case "$module" "$mechanism" fips140=on 0 1
@@ -234,7 +251,7 @@ run_build_defaults() (
   unset GOFIPS140
   export GOENV=off
   local info snapshot
-  snapshot=$(cat "$GOROOT/lib/fips140/certified.txt") || return 1
+  snapshot=$(module_snapshot "$DEFAULT_MODULE") || return 1
   "$GO" test -c -o "$WORK/sha256.test" crypto/sha256 || return 1
   info=$("$GO" version -m "$WORK/sha256.test") || return 1
   printf '%s\n' "$info"
@@ -251,9 +268,9 @@ run_build_defaults() (
 run_cmd_go() {
   local info snapshot
   info=$("$GO" version -m "$GO") || return 1
-  snapshot=$(cat "$GOROOT/lib/fips140/certified.txt") || return 1
+  snapshot=$(module_snapshot "$DEFAULT_MODULE") || return 1
   if [[ "$info" != *"DefaultGODEBUG=fips140=auto"* || "$info" != *"GOFIPS140=$snapshot"* ]]; then
-    echo "FAIL: toolchain must embed auto FIPS and the certified snapshot" >&2
+    echo "FAIL: toolchain must embed auto FIPS and the $DEFAULT_MODULE snapshot" >&2
     printf '%s\n' "$info"
     return 1
   fi
@@ -266,12 +283,13 @@ run_cmd_go() {
 
 for mode in ${MODES//,/ }; do
   case "$mode" in
-    native-fips-auto) run_module certified ;;
+    native-fips-auto) run_module "$DEFAULT_MODULE" ;;
+    native-fips-certified) run_module certified ;;
     native-fips-inprocess) run_module inprocess ;;
     native-fips-latest) run_module latest ;;
     non-fips) record non-fips run_configuration off fips140=off 0 0 ;;
     purego)
-      for module in certified inprocess latest; do
+      for module in "$DEFAULT_MODULE" certified inprocess latest; do
         record "$module/reject-purego" reject_purego "$module"
       done
       # ACVP launches a FIPS-enabled child, which cannot run with purego.

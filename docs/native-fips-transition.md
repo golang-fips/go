@@ -9,8 +9,8 @@ Go 1.26 was an intermediate release with both backends; its backend-selection
 instructions are not the instructions for current `main`. In particular,
 `-tags=no_openssl` is no longer needed to select native cryptography. These
 instructions describe this modified toolchain, **not an unmodified upstream Go
-installation**. Toolchain behavior was checked against `main` at `c427fcd6aa`
-(Go 1.27.3). Certification information below was checked on October 28, 2026.
+installation**. Toolchain behavior was checked against `main` with Go 1.27.5.
+Certification information below was checked on December 10, 2026.
 
 ## Quick migration checklist
 
@@ -18,8 +18,8 @@ installation**. Toolchain behavior was checked against `main` at `c427fcd6aa`
 2. Remove OpenSSL-specific FIPS environment settings from the application's
    launch configuration. Replace any deliberate `GOLANG_FIPS=1` override with
    `GODEBUG=fips140=on`; otherwise let host-auto detection do its job.
-3. Keep the default certified module unless your requirements explicitly permit
-   an in-process or development module. Record the exact `GOFIPS140` value shown
+3. Keep the default certified v1.26.0 module unless your requirements call for
+   the older v1.0.0 module or explicitly permit a development module. Record the exact `GOFIPS140` value shown
    by `go version -m ./myapp` alongside the Go version in your build records.
 4. You **can now use `CGO_ENABLED=0`** if your application does not otherwise need
    cgo. Native FIPS works with cgo enabled or disabled; it does not require a C
@@ -39,7 +39,7 @@ go build -o myapp .
 ./myapp
 ```
 
-With this toolchain's defaults, that executable contains the **v1.0.0 certified
+With this toolchain's defaults, that executable contains the **v1.26.0 certified
 module** and defaults to **`fips140=auto`**: FIPS mode on a FIPS host, normal mode
 on a non-FIPS host. Building on a non-FIPS machine does not prevent the executable
 from entering FIPS mode when deployed on a FIPS-enabled host.
@@ -58,7 +58,7 @@ from entering FIPS mode when deployed on a FIPS-enabled host.
 | Pure-Go cross-compilation with FIPS | Not possible through the cgo/OpenSSL backend | Available on targets supported by native Go FIPS |
 | Crypto updates | OpenSSL updates can change the loaded module | Rebuild and redeploy to update the embedded module |
 
-## Build-time module selection: the default is v1.0.0
+## Build-time module selection: the default is v1.26.0
 
 There are two separate decisions:
 
@@ -66,19 +66,22 @@ There are two separate decisions:
 - **`GODEBUG=fips140=...` at startup** controls whether that module operates in
   FIPS mode. It does not select or download a different module.
 
-This toolchain defaults `GOFIPS140` to `certified`, unless the
-toolchain builder overrides it. In the Go 1.27.3 sources used here,
-`lib/fips140/certified.txt` resolves to **`v1.0.0-c2097c7c`**, the archive for the
-certified **v1.0.0** module. `v1.0.0` is also an alias for that exact archive.
-Thus ordinary application builds default to v1.0.0, **not** the newer crypto
-implementation in the Go 1.27 source tree.
+This toolchain defaults `GOFIPS140` to `v1.26.0`, unless the toolchain builder
+overrides it. In the Go 1.27.5 sources used here, `lib/fips140/v1.26.0.txt`
+resolves to **`v1.26.0-cd900eea`**, the archive for the certified **v1.26.0**
+module (CMVP certificate #5581). Ordinary application builds use that module,
+**not** the live crypto implementation in the Go 1.27 source tree.
+
+The `certified` alias is separate from the default. In Go 1.27.5,
+`lib/fips140/certified.txt` still resolves to **`v1.0.0-c2097c7c`**, the
+certified **v1.0.0** module (CMVP certificate #5247).
 
 | `GOFIPS140` value | Source used | Default startup mode in this toolchain |
 | --- | --- | --- |
-| `certified` (toolchain default) | Bundled snapshot named by `certified.txt`; currently v1.0.0 | `auto` |
+| `v1.26.0` (toolchain default) | Certified v1.26.0 snapshot, `v1.26.0-cd900eea` | `auto` |
+| `certified` | Bundled snapshot named by `certified.txt`; currently v1.0.0 | `auto` |
 | `v1.0.0` | Certified v1.0.0 snapshot | `auto` |
 | `inprocess` | Bundled snapshot named by `inprocess.txt`; currently v1.26.0 | `auto` |
-| `v1.26.0` | Explicit v1.26.0 snapshot | `auto` |
 | `latest` | Live `src/crypto/internal/fips140` in this toolchain | `auto` |
 | `off` | Live source, without selecting a frozen snapshot | FIPS off unless separately enabled |
 
@@ -89,14 +92,11 @@ live implementation in FIPS mode, not the certified snapshot.
 Examples (run in the application's source directory):
 
 ```sh
-# Explicitly retain the current certified default.
-GOFIPS140=v1.0.0 go build -o myapp .
+# Pin the exact default archive instead of using an alias.
+GOFIPS140=v1.26.0-cd900eea go build -o myapp .
 
-# Use the module undergoing CMVP validation.
-GOFIPS140=inprocess go build -o myapp-inprocess .
-
-# Pin that module instead of using an alias.
-GOFIPS140=v1.26.0 go build -o myapp-v126 .
+# Use the older certified v1.0.0 module.
+GOFIPS140=v1.0.0 go build -o myapp-v100 .
 
 # Use the current toolchain's live module implementation.
 GOFIPS140=latest go build -o myapp-latest .
@@ -113,6 +113,7 @@ packages have identical settings:
 
 ```sh
 go env GOFIPS140
+cat "$(go env GOROOT)/lib/fips140/v1.26.0.txt"
 cat "$(go env GOROOT)/lib/fips140/certified.txt"
 cat "$(go env GOROOT)/lib/fips140/inprocess.txt"
 go version -m ./myapp
@@ -124,7 +125,7 @@ Pin an exact bundled archive identifier when reproducibility requires it, and
 retain the resolved `GOFIPS140` build setting in your build records.
 
 **Upstream difference:** stock Go defaults to `GOFIPS140=off`; a non-`off` value
-normally compiles in `fips140=on`. This fork instead defaults to `certified` and
+normally compiles in `fips140=on`. This fork instead defaults to `v1.26.0` and
 compiles in `fips140=auto` for non-`off` selections. Do not assume that switching
 to an upstream binary preserves these defaults or host-auto behavior.
 
@@ -356,23 +357,24 @@ includes ML-KEM even though it does not include ML-DSA**.
 `crypto/rand.Reader` uses the module's FIPS DRBG in FIPS mode, rather than
 OpenSSL's random generator. Native FIPS also performs self-tests and key
 consistency tests that can change startup and key-generation costs. Benchmark
-the actual application if it is sensitive to these costs. Selecting v1.26.0
-also changes the module's credited entropy source to its validated CPU-jitter
-source; consult that module's documentation rather than applying v1.0.0 entropy
-assumptions to it.
+the actual application if it is sensitive to these costs. The default v1.26.0
+module credits its validated CPU-jitter entropy source, unlike v1.0.0; consult
+the selected module's documentation rather than carrying entropy assumptions
+from one module to the other.
 
-## ML-DSA and choosing a newer module
+## ML-DSA and module selection
 
-The **v1.0.0 certified module does not contain ML-DSA**. Updating the surrounding
-toolchain alone does not add ML-DSA to that frozen module.
+The default **v1.26.0 module contains ML-DSA**. The **v1.0.0 module does not**,
+and updating the surrounding toolchain does not add ML-DSA to that frozen module.
 
 The current toolchain does **not** supply an out-of-module fallback. When built
-against v1.0.0, ML-DSA is unavailable **regardless of the runtime FIPS setting**:
+against v1.0.0 (including `GOFIPS140=certified` in Go 1.27.5), ML-DSA is
+unavailable **regardless of the runtime FIPS setting**:
 
 | Build selection | FIPS disabled | FIPS enabled (`on`, `only`, or `auto` on a FIPS host) |
 | --- | --- | --- |
-| v1.0.0 / current `certified` default | ML-DSA unavailable | ML-DSA unavailable |
-| v1.26.0 / current `inprocess` | ML-DSA available | ML-DSA available through the selected module |
+| v1.26.0 (default) / current `inprocess` | ML-DSA available | ML-DSA available through the selected module |
+| v1.0.0 / current `certified` alias | ML-DSA unavailable | ML-DSA unavailable |
 | `latest` | ML-DSA available | ML-DSA available through the live module implementation |
 
 For v1.0.0, key generation, private/public key import, and verification return:
@@ -385,22 +387,22 @@ No valid ML-DSA keys can be constructed in this configuration, so signing is
 unavailable too; the stub key methods panic if called. Setting
 `GODEBUG=fips140=off` does not enable ML-DSA in a v1.0.0 build.
 
-To use ML-DSA with native FIPS enabled, rebuild using `GOFIPS140=inprocess`,
-`GOFIPS140=v1.26.0`, or `GOFIPS140=latest`, as shown above. Changing only
-`GODEBUG` cannot add algorithms to v1.0.0. **Availability is not certification:**
-v1.26.0 is in process, and the live `latest` source is not the certified v1.0.0
+To use ML-DSA, build with the default module (or `GOFIPS140=v1.26.0`) rather than
+v1.0.0. Changing only `GODEBUG` cannot add algorithms to v1.0.0. **Availability
+is not certification:** the live `latest` and `off` sources are not a certified
 snapshot. See the [NIST validation records](#nist-validation-records) for details.
-
-For an application that does not need a frozen FIPS module, rebuilding with
-`GOFIPS140=off` also makes ML-DSA available through the live implementation. That
-is a build-time change, not a runtime workaround for the certified module.
 
 ## NIST validation records
 
-For the v1.0.0 Go Cryptographic Module, consult [NIST CMVP certificate #5247][certificate]
-and its [Security Policy, section 2.2 (Operating Environments)][security-policy]
-when assessing your deployment. For v1.26.0, see the [CMVP in-process list][mip]
-for module validation status and [CAVP certificate A8028][a8028] for algorithm testing.
+For the default v1.26.0 Go Cryptographic Module (archive `v1.26.0-cd900eea`),
+consult [NIST CMVP certificate #5581][certificate-v126] and its Security Policy
+when assessing your deployment; [CAVP certificate A8028][a8028] covers its
+algorithm testing. For the v1.0.0 module, consult
+[NIST CMVP certificate #5247][certificate] and its
+[Security Policy, section 2.2 (Operating Environments)][security-policy].
+
+Go releases before 1.27.5 (and before 1.26.12) bundle an earlier `v1.26.0.zip`
+seal with a different hash; it is not the certified `v1.26.0-cd900eea` archive.
 
 ## Cross-compilation, static binaries, and containers
 
@@ -408,7 +410,7 @@ Native FIPS removes the backend's cgo/OpenSSL obstacle to normal Go
 cross-compilation:
 
 ```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOFIPS140=v1.0.0 \
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOFIPS140=v1.26.0 \
   go build -o myapp-linux-arm64 .
 ```
 
@@ -439,8 +441,8 @@ For crypto-using Go **1.27 and newer**, native inspection requires embedded
 `DefaultGODEBUG` or `GODEBUG` containing a comma-separated entry
 `fips140=auto`, `fips140=on`, or `fips140=only`, plus an accepted `GOFIPS140`
 setting. Go 1.26 takes this path only with an accepted embedded mode; older Go
-uses legacy checks. This toolchain's ordinary certified build records
-`DefaultGODEBUG=fips140=auto` and `GOFIPS140=v1.0.0-c2097c7c`. These are build
+uses legacy checks. This toolchain's ordinary build records
+`DefaultGODEBUG=fips140=auto` and `GOFIPS140=v1.26.0-cd900eea`. These are build
 settings, **not the launch environment**. Acceptance of `only` does not make it
 recommended for production.
 
@@ -456,7 +458,7 @@ unpacked image filesystem root, using your audited scanner configuration:
 [shipped Go policy][payload-config] sets a minimum `v1.0.0`, not an exact
 certified-module allowlist. Walk scans use the first matching Go binary-source
 minimum; the numeric comparison ignores archive suffixes. Resolved
-`v1.0.0-c2097c7c` and in-process `v1.26.0` both pass. Literal `latest` fails with
+`v1.0.0-c2097c7c` and `v1.26.0-cd900eea` both pass. Literal `latest` fails with
 that minimum, but any nonempty, non-`off` value passes when no minimum is set.
 RPM scanning does not initialize the same minimum; do not assume equivalent
 version enforcement across scan modes. Do not empty the config to bypass a
@@ -464,7 +466,7 @@ failure: that also removes OS/module policy.
 
 At `check-payload` revision `75c94ce419deac761ac4feaf4c8d8a1a193fab80`,
 **`certified_artifact_max_version` is not enforced for native Go**: a local scan
-accepted in-process v1.26.0 even with maximum v1.0.0.
+accepted v1.26.0 even with maximum v1.0.0.
 The [binary-source module phase][payload-module] skips separate artifact checks;
 it does not verify an embedded module hash, exact archive suffix, or certificate.
 Keep an independent exact-module/build-record policy and assess the module's
@@ -515,20 +517,20 @@ The behavior above was checked against:
 - [Upstream FIPS documentation][go-fips], [Go 1.27 module-selection code][selection],
   [bundled aliases][aliases], [`crypto/md5` implementation][md5-source], and
   [standard ECDSA signing/verification][ecdsa-source].
-- [CMVP certificate #5247][certificate], its [Security Policy][security-policy],
-  the [CMVP in-process list][mip], and [CAVP certificate A8028][a8028].
+- [CMVP certificate #5581][certificate-v126], [CMVP certificate #5247][certificate],
+  its [Security Policy][security-policy], and [CAVP certificate A8028][a8028].
 
 [baseline]: https://github.com/golang-fips/go/tree/go1.25-fips-release/patches
 [go-fips]: https://go.dev/doc/security/fips140
-[selection]: https://github.com/golang/go/blob/go1.27.3/src/cmd/go/internal/fips140/fips140.go
-[aliases]: https://github.com/golang/go/tree/go1.27.3/lib/fips140
+[selection]: https://github.com/golang/go/blob/go1.27.5/src/cmd/go/internal/fips140/fips140.go
+[aliases]: https://github.com/golang/go/tree/go1.27.5/lib/fips140
 [md5-source]: https://github.com/golang/go/blob/go1.27.3/src/crypto/md5/md5.go
 [mldsa-removal]: https://github.com/golang-fips/go/commit/8197729646a25b727f5f554ed9386b3d5e7f1f26
 [mldsa-stubs]: https://github.com/golang/go/blob/go1.27.3/src/crypto/mldsa/mldsa_fips140v1.0.go
 [ecdsa-source]: https://github.com/golang/go/blob/go1.27.3/src/crypto/ecdsa/ecdsa.go
 [certificate]: https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5247
+[certificate-v126]: https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5581
 [security-policy]: https://csrc.nist.gov/CSRC/media/projects/cryptographic-module-validation-program/documents/security-policies/140sp5247.pdf
-[mip]: https://csrc.nist.gov/Projects/cryptographic-module-validation-program/modules-in-process/modules-in-process-list
 [a8028]: https://csrc.nist.gov/projects/cryptographic-algorithm-validation-program/details?validation=40638
 [payload-native]: https://github.com/openshift/check-payload/blob/75c94ce419deac761ac4feaf4c8d8a1a193fab80/internal/validations/validations.go#L143-L408
 [payload-config]: https://github.com/openshift/check-payload/blob/75c94ce419deac761ac4feaf4c8d8a1a193fab80/config.toml#L60-L66

@@ -19,7 +19,7 @@ Earlier releases of this fork routed cryptography through OpenSSL for FIPS compl
 For migration instructions from the Go 1.25 OpenSSL backend, see
 [Transitioning from OpenSSL to native Go FIPS](docs/native-fips-transition.md).
 
-The upstream Go toolchain has achieved [CMVP certificate #5247](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5247). The `main` branch no longer carries the OpenSSL backend; it applies a small set of patches on top of the certified native `crypto/fips140` module (host-auto FIPS detection, strict runtime checks, and related parity).
+The upstream Go toolchain has achieved [CMVP certificate #5247](https://csrc.nist.gov/projects/cryptographic-module-validation-program/certificate/5247). The `main` branch no longer carries the OpenSSL backend; it applies a small set of patches on top of the native `crypto/fips140` module (host-auto FIPS detection, strict runtime checks, and related parity).
 
 A notable user-facing difference from the old OpenSSL backend is how non-approved cryptography is handled. With the native module, operations that cannot be rejected gracefully are recorded via the FIPS service indicator rather than producing runtime errors or panics. Upstream guidance is to **test** with `GODEBUG=fips140=only` to surface non-approved use, and **run** in production with `on` (or `auto`, which resolves to `on` on a FIPS host) so critical applications do not crash unexpectedly.
 
@@ -29,28 +29,17 @@ Before Go 1.24 there had never been an attempt to have the Go cryptographic libr
 
 ## Downstream Modifications
 
-This fork uses Go's certified native FIPS module and adds a few operator-facing defaults and checks:
+This fork uses Go's native FIPS module and adds a few operator-facing defaults and checks:
 
 - **Host-auto FIPS** — starting in Go 1.27, compiled-in default of `GODEBUG=fips140=auto`, so FIPS activates only when the host is booted in FIPS mode.
-- **Certified module by default** — builds embed the certified FIPS 140-3 snapshot (`GOFIPS140=certified`) unless overridden.
+- **v1.26.0 module by default** — builds embed the v1.26.0 FIPS 140-3 snapshot (`GOFIPS140=v1.26.0`) unless overridden.
 - **Strict FIPS mode** — optional startup abort if the host is in FIPS mode but `GODEBUG=fips140` is disabled. See below.
 
-ML-DSA is unavailable when building with the v1.0 certified module, even with
-runtime FIPS mode off. Support in certified builds will wait for certification
-of the v1.26.0 module; this fork does not carry a separate ML-DSA implementation.
-
-If you do not need the certified module, you can use ML-DSA by explicitly
-compiling without embedding a FIPS module snapshot:
-
-```sh
-GOFIPS140=off go build -o app .
-# Or compile and run directly:
-GOFIPS140=off go run .
-```
-
-These builds use the in-tree cryptographic implementation, not the certified
-snapshot. Setting `GODEBUG=fips140=off` at runtime alone does not enable ML-DSA
-in a binary built with the v1.0 module; you must rebuild with `GOFIPS140=off`.
+The `certified` alias still selects the v1.0.0 module (CMVP certificate #5247).
+To build against it explicitly, set `GOFIPS140=certified`. ML-DSA is
+unavailable when building with the v1.0 module, even with runtime FIPS mode
+off; setting `GODEBUG=fips140=off` at runtime does not enable it. ML-DSA is
+available with the default v1.26.0 module and with `GOFIPS140=off`.
 
 ## Building the Toolchain
 
@@ -79,13 +68,14 @@ tests and skip reasons.
 
 | Mode | Coverage |
 | --- | --- |
-| `native-fips-auto` | Certified module: compiled auto default on the actual host and a simulated FIPS host, explicit `off`, explicit `on`, and `only` enforcement |
+| `native-fips-auto` | Default v1.26.0 module: compiled auto default on the actual host and a simulated FIPS host, explicit `off`, explicit `on`, and `only` enforcement |
+| `native-fips-certified` | The same runtime matrix against the `certified` (v1.0.0) module |
 | `native-fips-inprocess` | The same runtime matrix against the in-process snapshot |
 | `native-fips-latest` | The same runtime matrix against the in-tree module |
 | `non-fips` | All selected packages with `GOFIPS140=off` and runtime FIPS explicitly off |
-| `purego` | All selected packages with `GOFIPS140=off` and `-tags=purego`, plus rejection checks for all three FIPS module selections |
+| `purego` | All selected packages with `GOFIPS140=off` and `-tags=purego`, plus rejection checks for all FIPS module selections |
 | `native-fips-strict` | Startup acceptance/rejection checks for both the experiment and build tag, against all module selections, plus SHA-256 and import-hub dependency checks |
-| `cmd/go` | Toolchain metadata, an independent SHA-256 test-binary build checking the default certified snapshot and `fips140=auto`, and the `fips`, `fipssnap`, and `fipssnap_modcache` script tests |
+| `cmd/go` | Toolchain metadata, an independent SHA-256 test-binary build checking the default v1.26.0 snapshot and `fips140=auto`, and the `fips`, `fipssnap`, and `fipssnap_modcache` script tests |
 
 Use `--mode` with comma-separated mode names to select a subset, or `all` for
 the full matrix. `--suites crypto`, `--suites tls`, or `--suites crypto,tls`
@@ -117,7 +107,7 @@ Intentional limits:
 
 ### FIPS module embedding (`GOFIPS140`)
 
-`GOFIPS140` selects which FIPS 140-3 module snapshot is embedded at build time. This fork defaults to the certified snapshot. Set `GOFIPS140=off` to build without embedding a FIPS module.
+`GOFIPS140` selects which FIPS 140-3 module snapshot is embedded at build time. This fork defaults to the v1.26.0 snapshot; set `GOFIPS140=certified` to embed the certified v1.0.0 snapshot instead. Set `GOFIPS140=off` to build without embedding a FIPS module.
 
 ### Enabling strict FIPS mode
 
