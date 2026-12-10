@@ -19,6 +19,10 @@ quiet popd
 export GOCACHE=/tmp/go-cache
 export GO=${GOROOT}/bin/go
 
+# FIPS module the toolchain uses when GOFIPS140 is unset
+# (see patches/004-host-fips-auto.patch and 012-default-fips-snapshot.patch).
+DEFAULT_GOFIPS140=v1.26.0
+
 # Test suites to run
 SUITES="crypto,tls,http"
 # Modes to run (default, strictfips, native-fips-auto, or all)
@@ -103,8 +107,8 @@ run_crypto_test_suite() {
     echo "FAIL: Unexpected DefaultGODEBUG=fips140"
     exit 1
   fi
-  if ! $GO version -m sha256.test | grep -q "GOFIPS140=v1.0.0"; then
-    echo "FAIL: Expected fips140v1.0 module"
+  if ! $GO version -m sha256.test | grep -q "GOFIPS140=${DEFAULT_GOFIPS140}"; then
+    echo "FAIL: Expected GOFIPS140=${DEFAULT_GOFIPS140} module"
     exit 1
   fi
   output=$(GOLANG_FIPS=1 OPENSSL_FORCE_FIPS_MODE=1 ./sha256.test -test.count 1 2>&1 || true)
@@ -207,8 +211,8 @@ run_native_fips_test_suite() {
     echo "FAIL: Expected DefaultGODEBUG=fips140=auto"
     exit 1
   fi
-  if ! $GO version -m sha256.test | grep -q "GOFIPS140=v1.0.0"; then
-    echo "FAIL: Expected fips140v1.0 module"
+  if ! $GO version -m sha256.test | grep -q "GOFIPS140=${DEFAULT_GOFIPS140}"; then
+    echo "FAIL: Expected GOFIPS140=${DEFAULT_GOFIPS140} module"
     exit 1
   fi
   output=$(GOLANG_NATIVE_HOSTFIPS_OVERRIDE=1 ./sha256.test -test.count 1 2>&1 || true)
@@ -241,8 +245,8 @@ run_native_fips_strict_test_suite() {
     echo "FAIL: Expected DefaultGODEBUG=fips140=auto"
     exit 1
   fi
-  if ! $GO version -m sha256.test | grep -q "GOFIPS140=v1.0.0"; then
-    echo "FAIL: Expected fips140v1.0 module"
+  if ! $GO version -m sha256.test | grep -q "GOFIPS140=${DEFAULT_GOFIPS140}"; then
+    echo "FAIL: Expected GOFIPS140=${DEFAULT_GOFIPS140} module"
     exit 1
   fi
   output=$(GOLANG_NATIVE_HOSTFIPS_OVERRIDE=1 env -u GOEXPERIMENT ./sha256.test -test.count 1 2>&1 || true)
@@ -340,14 +344,40 @@ run_purego_test() {
   quiet popd
 }
 
+# The default module (v1.26.0) is itself CMVP certified; this only checks
+# that the "certified" alias in lib/fips140 still resolves and works.
+# Read the alias target rather than hardcoding it, since upstream moves it.
+run_certified_module_test() {
+  quiet pushd ${GOROOT}/src
+  notify_running "native-fips" "certified-alias"
+  local certified_version
+  certified_version=$(tr -d '[:space:]' < ${GOROOT}/lib/fips140/certified.txt)
+  trap "rm -f sha256.test" EXIT
+  GOFIPS140=certified $GO test -c -tags no_openssl crypto/sha256
+  if ! $GO version -m sha256.test | grep -q "GOFIPS140=${certified_version}"; then
+    echo "FAIL: Expected GOFIPS140=${certified_version} module with GOFIPS140=certified"
+    exit 1
+  fi
+  output=$(GOLANG_NATIVE_HOSTFIPS_OVERRIDE=1 ./sha256.test -test.count 1 2>&1 || true)
+  rm sha256.test
+  if echo "$output" | grep -q "^PASS"; then
+    echo "PASS: Native FIPS works with the certified alias"
+  else
+    echo "FAIL: Expected native FIPS to work with the certified alias"
+    echo "Output: $output"
+    exit 1
+  fi
+  quiet popd
+}
+
 run_cmd_go_version_m() {
   notify_running "go version -m" "cmd/go"
   if ! $GO version -m $GOROOT/bin/go | grep "fips140=auto"; then
       echo "FAIL: Expected DefaultGODEBUG=fips140=auto"
       exit 1
   fi
-  if ! $GO version -m $GOROOT/bin/go | grep "GOFIPS140=v1.0.0"; then
-    echo "FAIL: Expected fips140v1.0 module"
+  if ! $GO version -m $GOROOT/bin/go | grep "GOFIPS140=${DEFAULT_GOFIPS140}"; then
+    echo "FAIL: Expected GOFIPS140=${DEFAULT_GOFIPS140} module"
     exit 1
   fi
   if [ -d "$GOROOT/pkg/obj" ]; then
@@ -388,6 +418,10 @@ fi
 
 if [[ "$MODES" == "all" || "$MODES" == *"purego"* ]]; then
   run_purego_test
+fi
+
+if [[ "$MODES" == "all" || "$MODES" == *"certified"* ]]; then
+  run_certified_module_test
 fi
 
 if [[ "$MODES" == "all" || "$MODES" == *"cmd/go"* ]]; then

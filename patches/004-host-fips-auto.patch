@@ -11,10 +11,10 @@ index 09e4141f99..7103c1a23e 100644
  		version = "off"
  		return
  	}
-+	// When GOFIPS140 is not set, default to v1.0.0 certified snapshot.
++	// When GOFIPS140 is not set, default to the v1.26.0 FIPS module snapshot.
 +	// Runtime FIPS activation is controlled by GODEBUG=fips140=auto.
 +	if v == "" {
-+		v = "v1.0.0"
++		v = "v1.26.0"
 +	}
  	if v == "latest" {
  		version = "latest"
